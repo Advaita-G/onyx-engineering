@@ -1,0 +1,7 @@
+.DS_Store
+.build/
+*.app/
+*.ics
+!Examples/Sample.ics
+*.json
+.env*

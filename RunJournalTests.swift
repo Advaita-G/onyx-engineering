@@ -33,6 +33,20 @@ import Foundation
         for index in 0..<(RunJournal.maxEntries + 10) { try journal.finish(try journal.begin(label: "step \(index)", tier: "act", idempotence: .idempotent), as: .done) }
         check(try journal.entries().count == RunJournal.maxEntries, "bounded")
 
+        // Existing encrypted history must never trigger creation of a replacement key.
+        let key = root.appendingPathComponent("journal.key")
+        let original = try Data(contentsOf: key)
+        try FileManager.default.removeItem(at: key)
+        do { _ = try journal.entries(); assertionFailure("missing key accepted") } catch {}
+        check(!FileManager.default.fileExists(atPath: key.path), "missing key was replaced")
+        let damaged = Data([0x01])
+        try damaged.write(to: key)
+        do { _ = try journal.entries(); assertionFailure("damaged key accepted") } catch {}
+        check(try Data(contentsOf: key) == damaged, "damaged key was overwritten")
+        try original.write(to: key)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: key.path)
+        check(try journal.entries().count == RunJournal.maxEntries, "restored key reads original journal")
+
         // Corruption is an error, not a silent reset.
         try Data("garbage".utf8).write(to: root.appendingPathComponent("journal.aesgcm"))
         var threw = false

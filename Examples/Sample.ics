@@ -1,0 +1,17 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Onyx//Synthetic calendar//EN
+BEGIN:VEVENT
+UID:demo-report
+SUMMARY:Lab report\, part one
+CATEGORIES:Biology
+DTSTART;TZID=America/Los_Angeles:20270412T163000
+END:VEVENT
+BEGIN:VEVENT
+UID:demo-essay
+SUMMARY:Explain the ending of the short
+  story
+LOCATION:English
+DTSTART;VALUE=DATE:20270413
+END:VEVENT
+END:VCALENDAR

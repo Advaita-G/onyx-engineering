@@ -88,11 +88,18 @@ final class RunJournal: @unchecked Sendable {
 
     private func key() throws -> SymmetricKey {
         let fm = FileManager.default
-        if let data = try? Data(contentsOf: keyFile), data.count == 32 { return SymmetricKey(data: data) }
+        if fm.fileExists(atPath: keyFile.path) {
+            let data = try Data(contentsOf: keyFile)
+            guard data.count == 32 else { throw RunJournalError.unreadable("damaged key") }
+            return SymmetricKey(data: data)
+        }
+        guard !fm.fileExists(atPath: file.path) else {
+            throw RunJournalError.unreadable("missing key, restore the original journal key")
+        }
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw RunJournalError.unreadable("no random key") }
-        try Data(bytes).write(to: keyFile, options: .atomic)
+        try Data(bytes).write(to: keyFile, options: .withoutOverwriting)
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyFile.path)
         return SymmetricKey(data: Data(bytes))
     }

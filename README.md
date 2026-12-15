@@ -1,60 +1,52 @@
 # Onyx
 
-A native Mac assistant for voice and text commands, local app control, and agent task execution.
+Onyx is a native Mac assistant. Its school organizer, **Atlas**, puts assignments from different classes on one timeline so you can see which days are busiest and what’s due next.
 
-This repository opens up one piece of the system: **the run journal that makes interrupted agent work recoverable**.
+Import a Schoology calendar, see the next seven days, and click a date to filter the list. The agenda runs locally in SwiftUI. No login, API key, or model download.
 
-[Journal implementation](RunJournal.swift) · [Tests](RunJournalTests.swift) · [Portfolio](https://advaitagupta.com)
+![Atlas showing a fictional week, course counts, two assignments due today and two tomorrow](docs/atlas.png)
 
-## The engineering problem
+## Try Atlas
 
-An agent can crash after taking an action but before recording the result. Repeating the action blindly can make things worse.
-
-Onyx records intent before execution. If a process stops with an unfinished intent, recovery marks that step as **unknown**, so the caller can check what happened before deciding how to proceed.
-
-```text
-Intent recorded
-  -> action runs -> outcome recorded
-  -> interruption -> unknown -> review
-```
-
-## Technical decisions
-
-- **Durable state:** intent, done, failed, cancelled, and unknown outcomes.
-- **Bounded storage:** at most 50 entries and a 24-hour read window.
-- **Local encryption:** AES-GCM, atomic file replacement, and a separate mode-0600 key file.
-- **Explicit recovery:** bounded labels and a stored precondition to check before resuming.
-
-In the broader app, speech/text input flows through local command routing or typed model routing, then action classification and execution. The journal sits at that execution boundary. This repository contains the journal component and its synthetic tests, rather than an app installer.
-
-## Run the tests
-
-Requires macOS and Xcode Command Line Tools (`swiftc`). Uses Apple's Foundation and CryptoKit frameworks; no external packages or API keys.
+On a Mac with macOS 14 or later and recent Xcode Command Line Tools, run
 
 ```sh
 git clone https://github.com/Advaita-G/onyx-engineering.git
 cd onyx-engineering
-swiftc -warnings-as-errors RunJournal.swift RunJournalTests.swift -o /tmp/onyx-journal-tests
-/tmp/onyx-journal-tests
+make run
 ```
 
-Expected: `RunJournalTests: PASS (...)`. Keep assertions enabled. The tests use a temporary directory and clean it up afterward.
+1. Start with the sample week. Pick the busiest day, then select a course. Click the day again to clear it.
+2. Press **⌘F** to find an assignment. Check it off and open **Done** to bring it back.
+3. Press **⌘O** to import a local Schoology calendar export. You can try [Sample.ics](Examples/Sample.ics) first.
 
-Coverage includes encryption round trips, interrupted-step recovery, repeat recovery, precondition mismatch, expiry, entry bounds, corrupt-file errors, erasure, and key permissions. The documented command passed in this repository and in a fresh public clone during the 2026-10-20 review.
+### What happens to your data
 
-## Component limits
+The export is a snapshot. Import a new file to see changes. Atlas keeps event titles, courses and dates in memory. When you reopen the app, it starts with the sample week. Reimport the calendar to restore your checkoffs. Only hashes of completed event IDs are saved in `~/Library/Application Support/Onyx/Atlas/checkoffs.json`. The sample never writes progress.
 
-The journal records outcomes; it does not execute actions or guarantee exactly-once execution. The caller must persist intent before the side effect and resolve unknown outcomes.
+**Done means you checked the item off on this Mac.** Atlas cannot confirm a submission or change anything in Schoology. Keep actual exports out of Git.
 
-The encryption key is stored beside the ciphertext, so a process with access to both can decrypt it. The lock coordinates threads within one process. Multi-process locking, symlink hardening, missing/corrupt key recovery, and crash fault injection need further work before sensitive reuse. Expiry filters reads rather than guaranteeing physical deletion; erasing the journal leaves the key file.
+## How it works
 
-<details>
-<summary>Full app status and privacy</summary>
+- [Calendar reader](Atlas/AtlasCalendar.swift) reads individual events, unfolds wrapped lines, handles local, UTC and named time zones, and keeps all-day deadlines open through the end of the day. It uses a due date when present and otherwise shows the event start. Course labels come from categories, then location, then a Schoology fallback.
+- [Agenda](Atlas/AtlasAgenda.swift) keeps dates, courses, search and completion filters together. Matching UIDs retain checkoffs when a deadline changes. A bad import leaves the current list in place.
+- [Native view](Atlas/AtlasView.swift) uses one filtered set for the week chart and list. The sidebar shows totals across the whole snapshot. Undated items appear last.
+- [Run journal](RunJournal.swift) is a separate component from the assistant. If an agent stops between recording its intent and writing the result, recovery reports an unknown outcome once. The caller must check what actually happened before retrying.
 
-The full assistant remains a development project. Its release review identified personal material in tracked evidence, privacy defaults inconsistent with older documentation, and best-effort shell restrictions rather than a sandbox. Only the reviewed journal source and synthetic fixtures are distributed here; the app, vault, conversation history, credentials, and private research are excluded.
+The calendar reader accepts UTF-8 exports up to 5 MB and 5,000 events. Repeating events and unsupported time zones produce an error. It ignores attachments, alarms, descriptions and external links. It does not implement continuous sync.
 
-</details>
+The journal keeps up to 50 records and filters out entries older than 24 hours. It uses AES-GCM and refuses to replace a lost or damaged key when a journal exists. Its key lives beside the encrypted file, so someone with access to both could read it. Use one process per journal.
 
-## Attribution
+## Verify locally
 
-Built by Advaita Gupta with Codex and Claude assistance. These component files were added together in implementation commit `010778a`, after the project's initial workspace import. Foundation and CryptoKit are Apple frameworks. Full-app provenance and redistribution review remain separate from this component showcase.
+```sh
+make test     # calendar, progress and journal regression tests
+make build    # build and verify a locally signed app in .build
+make preview  # render five synthetic views offscreen in .build
+```
+
+[Calendar tests](Tests/AtlasTests.swift) · [Recovery tests](RunJournalTests.swift) · [My other projects](https://advaitagupta.com)
+
+This public edition includes a working Atlas app and the recovery journal. The full voice assistant, personal integrations and school accounts stay private.
+
+Built by Advaita Gupta with help from Codex and Claude.
