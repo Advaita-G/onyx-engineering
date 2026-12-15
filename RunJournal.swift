@@ -20,7 +20,13 @@ struct JournalEntry: Codable, Identifiable, Equatable {
 
 enum RunJournalError: Error, LocalizedError {
     case unreadable(String)
-    var errorDescription: String? { if case .unreadable(let why) = self { return "The run journal could not be read (\(why))." }; return nil }
+    case full
+    var errorDescription: String? {
+        switch self {
+        case .unreadable(let why): return "The run journal could not be read (\(why))."
+        case .full: return "All journal entries are in progress. Finish or recover pending actions first."
+        }
+    }
 }
 
 final class RunJournal: @unchecked Sendable {
@@ -45,6 +51,13 @@ final class RunJournal: @unchecked Sendable {
             let clean = String(label.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
             let entry = JournalEntry(id: UUID(), label: clean.isEmpty ? "(unnamed step)" : clean, tier: tier, idempotence: idempotence,
                                      precondition: precondition.map { String($0.prefix(120)) }, state: .intent, startedAt: now(), finishedAt: nil)
+            // Only a completed or already reported step can give up its slot.
+            if entries.count >= Self.maxEntries {
+                guard let index = entries.firstIndex(where: { $0.state != .intent }) else {
+                    throw RunJournalError.full
+                }
+                entries.remove(at: index)
+            }
             entries.append(entry)
             try save(entries)
             return entry.id
@@ -118,8 +131,7 @@ final class RunJournal: @unchecked Sendable {
 
     private func save(_ entries: [JournalEntry]) throws {
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-        let bounded = Array(entries.suffix(Self.maxEntries))
-        let sealed = try AES.GCM.seal(encoder.encode(bounded), using: key())
+        let sealed = try AES.GCM.seal(encoder.encode(entries), using: key())
         guard let combined = sealed.combined else { throw RunJournalError.unreadable("seal failed") }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try combined.write(to: file, options: .atomic)
